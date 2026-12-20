@@ -132,6 +132,12 @@ def log_invoice(db_path: str, date: str, description: str, net: float, vat: floa
         conn.close()
 
 
+def add_retry_arguments(parser):
+    parser.add_argument("--retries", type=int, default=3, help="Max retry attempts")
+    parser.add_argument("--backoff", type=float, default=2.0, help="Base backoff delay in seconds")
+    parser.add_argument("--max-backoff", type=float, default=30.0, help="Maximum backoff delay in seconds")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="bunq sandbox CLI")
     mode = parser.add_mutually_exclusive_group()
@@ -147,18 +153,21 @@ def main() -> None:
     p_client.add_argument("--user-id", required=True)
     p_client.add_argument("--auth-token", default=os.environ.get("BUNQ_SANDBOX_AUTH_TOKEN", ""))
     p_client.add_argument("--name", default="SandboxApp")
+    add_retry_arguments(p_client)
 
     p_cb = sub.add_parser("callback-url")
     p_cb.add_argument("--user-id", required=True)
     p_cb.add_argument("--client-id", required=True)
     p_cb.add_argument("--auth-token", default=os.environ.get("BUNQ_SANDBOX_AUTH_TOKEN", ""))
     p_cb.add_argument("--callback-url", required=True)
+    add_retry_arguments(p_cb)
 
     p_tok = sub.add_parser("token")
     p_tok.add_argument("--code", required=True)
     p_tok.add_argument("--redirect-uri", required=True)
     p_tok.add_argument("--client-id", required=True)
     p_tok.add_argument("--client-secret", default=os.environ.get("BUNQ_CLIENT_SECRET", ""))
+    add_retry_arguments(p_tok)
 
     p_inv = sub.add_parser("log-invoice")
     p_inv.add_argument("--date", required=True)
@@ -167,47 +176,86 @@ def main() -> None:
     p_inv.add_argument("--vat", type=float, required=True)
     p_inv.add_argument("--gross", type=float, required=True)
 
+    sub.add_parser("db-summary", help="Show row count and recent invoices in telemetry.db")
+
     args = parser.parse_args()
     endpoints = get_endpoints(args.live_sandbox)
     api = endpoints["api"]
 
     if args.cmd == "sandbox-user":
-        out = call_with_retry(lambda: http_json("POST", f"{api}/sandbox-user-person", {}))
+        out = call_with_retry(
+            lambda: http_json("POST", f"{api}/sandbox-user-person", {}),
+            retries=args.retries if hasattr(args, "retries") else 3,
+            base_delay=args.backoff if hasattr(args, "backoff") else 2.0,
+            max_delay=args.max_backoff if hasattr(args, "max_backoff") else 30.0,
+        )
         print(json.dumps(out, indent=2))
     elif args.cmd == "oauth-client":
         if not args.auth_token:
             raise SystemExit("Set BUNQ_SANDBOX_AUTH_TOKEN or pass --auth-token")
-        out = call_with_retry(lambda: http_json(
-            "POST",
-            f"{api}/user/{args.user_id}/oauth-client",
-            {"X-Bunq-Client-Authentication": args.auth_token},
-            {"status": "ACTIVE", "display_name": args.name},
-        ))
+        out = call_with_retry(
+            lambda: http_json(
+                "POST",
+                f"{api}/user/{args.user_id}/oauth-client",
+                {"X-Bunq-Client-Authentication": args.auth_token},
+                {"status": "ACTIVE", "display_name": args.name},
+            ),
+            retries=args.retries,
+            base_delay=args.backoff,
+            max_delay=args.max_backoff,
+        )
         print(json.dumps(out, indent=2))
     elif args.cmd == "callback-url":
         if not args.auth_token:
             raise SystemExit("Set BUNQ_SANDBOX_AUTH_TOKEN or pass --auth-token")
-        out = call_with_retry(lambda: http_json(
-            "POST",
-            f"{api}/user/{args.user_id}/oauth-client/{args.client_id}/callback-url",
-            {"X-Bunq-Client-Authentication": args.auth_token},
-            {"url": args.callback_url},
-        ))
+        out = call_with_retry(
+            lambda: http_json(
+                "POST",
+                f"{api}/user/{args.user_id}/oauth-client/{args.client_id}/callback-url",
+                {"X-Bunq-Client-Authentication": args.auth_token},
+                {"url": args.callback_url},
+            ),
+            retries=args.retries,
+            base_delay=args.backoff,
+            max_delay=args.max_backoff,
+        )
         print(json.dumps(out, indent=2))
     elif args.cmd == "token":
         if not args.client_secret:
             raise SystemExit("Set BUNQ_CLIENT_SECRET or pass --client-secret")
-        out = call_with_retry(lambda: exchange_oauth_token(
-            endpoints["oauth_token"],
-            args.code,
-            args.redirect_uri,
-            args.client_id,
-            args.client_secret,
-        ))
+        out = call_with_retry(
+            lambda: exchange_oauth_token(
+                endpoints["oauth_token"],
+                args.code,
+                args.redirect_uri,
+                args.client_id,
+                args.client_secret,
+            ),
+            retries=args.retries,
+            base_delay=args.backoff,
+            max_delay=args.max_backoff,
+        )
         print(json.dumps(out, indent=2))
     elif args.cmd == "log-invoice":
         log_invoice(args.db, args.date, args.description, args.net, args.vat, args.gross)
         print(f"Logged invoice to {args.db}")
+    elif args.cmd == "db-summary":
+        conn = sqlite3.connect(args.db)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='invoices'")
+            if not cur.fetchone():
+                print(f"No invoices table found in {args.db}")
+                return
+            count, total_gross = cur.execute("SELECT COUNT(*), COALESCE(SUM(gross), 0) FROM invoices").fetchone()
+            rows = cur.execute(
+                "SELECT id, date, description, net, vat, gross FROM invoices ORDER BY id DESC LIMIT 5"
+            ).fetchall()
+            print(f"Invoices: {count} | Total gross: {total_gross:.2f}")
+            for r in rows:
+                print(f"  #{r[0]} {r[1]} | {r[2]} | net={r[3]} vat={r[4]} gross={r[5]}")
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":
