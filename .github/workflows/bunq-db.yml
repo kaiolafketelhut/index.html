@@ -1,0 +1,26 @@
+name: Bunq DB Relational Engine & Telemetry Test
+
+on:
+  push:
+    paths:
+      - 'bunq_db.py'
+      - '.github/workflows/bunq-db.yml'
+  workflow_dispatch:
+
+jobs:
+  test-db:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Initialize and Test bunq_db.py
+        run: |
+          python3 bunq_db.py
+          python3 -c "import bunq_db; bunq_db.init_db(); bunq_db.insert_invoice('2026-12-05', '978-3-16-148410-0', 'Test Invoice Item', 'PAID', 'bunq', 100.0, 19.0, 119.0); bunq_db.log_telemetry('ZEN-001', 'SYS-99', 'Lab 1', 'MQTT', {'status': 'OK', 'temp': 22.5}); print('Bunq DB tests passed successfully!')"
