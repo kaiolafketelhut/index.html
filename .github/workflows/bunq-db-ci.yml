@@ -1,0 +1,46 @@
+name: bunq-db-ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile check
+        run: python3 -m py_compile bunq_sandbox_cli.py bunq_mock_server.py bunq_db.py
+
+      - name: Start local mock server
+        run: |
+          python3 bunq_mock_server.py &
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
+          sleep 1
+
+      - name: Run offline CLI & SQLite checks
+        env:
+          TEST_DB: /tmp/telemetry-ci.db
+        run: |
+          python3 bunq_sandbox_cli.py --db "$TEST_DB" --mock sandbox-user
+          python3 bunq_sandbox_cli.py --db "$TEST_DB" --mock log-invoice \
+            --date 2026-12-20 \
+            --description "CI Smoke Invoice" \
+            --net 100 --vat 19 --gross 119
+          python3 bunq_sandbox_cli.py --db "$TEST_DB" --mock db-summary
+
+      - name: Stop mock server
+        if: always()
+        run: |
+          if [ -n "${SERVER_PID:-}" ]; then
+            kill "$SERVER_PID" 2>/dev/null || true
+          fi
