@@ -44,3 +44,26 @@ jobs:
           if [ -n "${SERVER_PID:-}" ]; then
             kill "$SERVER_PID" 2>/dev/null || true
           fi
+
+  live-sandbox-probe:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: bunq-sandbox
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Probe live sandbox user endpoint (non-blocking)
+        env:
+          BUNQ_SANDBOX_AUTH_TOKEN: ${{ secrets.BUNQ_SANDBOX_AUTH_TOKEN }}
+          BUNQ_CLIENT_SECRET: ${{ secrets.BUNQ_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          python3 bunq_sandbox_cli.py --live-sandbox sandbox-user --retries 2 --backoff 2 --max-backoff 10 || {
+            echo "Live sandbox-user returned transient error; inspect manually before OAuth steps."
+            exit 0
+          }
