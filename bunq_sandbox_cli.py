@@ -1,189 +1,197 @@
-#!/usr/bin/env python3
-# ==============================================================================
-# Script Name: bunq_sandbox_cli.py
-# Description: CLI utility for interacting with bunq sandbox API and mock server
-# ==============================================================================
-
 import argparse
 import json
-import urllib.request
+import os
+import sqlite3
 import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
-import bunq_db
 
-DEFAULT_API_BASE = "https://public-api.sandbox.bunq.com/v1"
-DEFAULT_OAUTH_BASE = "https://api-oauth.sandbox.bunq.com"
+ENDPOINTS = {
+    "mock": {
+        "api": "http://localhost:8080/v1",
+        "oauth_token": "http://localhost:8080/v1/token",
+    },
+    "sandbox": {
+        "api": "https://public-api.sandbox.bunq.com/v1",
+        "oauth_token": "https://api-oauth.sandbox.bunq.com/v1/token",
+    },
+}
 
-MOCK_API_BASE = "http://localhost:8080/v1"
-MOCK_OAUTH_BASE = "http://localhost:8080"
 
-def get_bases(args):
-    if getattr(args, "mock", False):
-        return MOCK_API_BASE, MOCK_OAUTH_BASE
-    return DEFAULT_API_BASE, DEFAULT_OAUTH_BASE
+def get_endpoints(live_sandbox: bool) -> dict:
+    return ENDPOINTS["sandbox" if live_sandbox else "mock"]
 
-def api_request(url, method="GET", headers=None, data=None):
-    if headers is None:
-        headers = {}
-    
-    if "X-Bunq-Client-Request-Id" not in headers:
-        headers["X-Bunq-Client-Request-Id"] = str(uuid.uuid4())
-    
-    req_data = None
-    if data is not None:
-        req_data = json.dumps(data).encode("utf-8")
-        headers["Content-Type"] = "application/json"
 
-    req = urllib.request.Request(url, data=req_data, headers=headers, method=method)
+def sign_request(method: str, path: str, body: bytes, live_sandbox: bool) -> str:
+    """Hook for RSA SHA-256 signing required by live bunq endpoints.
+
+    In mock mode this returns a placeholder; for live session-authenticated calls,
+    sign (method + path + headers + body) with your installation private key
+    and return the base64 signature for X-Bunq-Client-Signature.
+    """
+    if not live_sandbox:
+        return "mock-signature"
+    signing_key_path = os.environ.get("BUNQ_PRIVATE_KEY_PATH")
+    if not signing_key_path:
+        return ""
+    # Wire cryptography.hazmat.primitives.asymmetric.padding here when ready.
+    return ""
+
+
+def http_json(method: str, url: str, headers: dict, payload: dict | None = None) -> dict:
+    body = b""
+    req_headers = {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-cache",
+        "User-Agent": "oeneye-bunq-cli/0.1",
+        "X-Bunq-Language": "en_US",
+        "X-Bunq-Region": "de_DE",
+        "X-Bunq-Client-Request-Id": str(uuid.uuid4()),
+        **headers,
+    }
+    if payload is not None:
+        body = json.dumps(payload).encode("utf-8")
+
+    parsed = urllib.parse.urlparse(url)
+    sig = sign_request(method, parsed.path, body, url.startswith("https://"))
+    if sig:
+        req_headers["X-Bunq-Client-Signature"] = sig
+
+    req = urllib.request.Request(url, data=body if payload is not None else None, headers=req_headers, method=method)
     try:
-        with urllib.request.urlopen(req) as response:
-            body = response.read().decode("utf-8")
-            return response.status, json.loads(body) if body else {}
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8")
-        try:
-            err_json = json.loads(body)
-        except:
-            err_json = {"raw_error": body}
-        return e.code, err_json
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {"status": resp.status}
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} from {url}: {err_body}") from exc
 
-def cmd_sandbox_user(args):
-    api_base, _ = get_bases(args)
-    url = f"{api_base}/sandbox-user-person"
-    headers = {"X-Bunq-Client-Request-Id": args.request_id or str(uuid.uuid4())}
-    print(f"Creating bunq sandbox user person at {url}...")
-    status, resp = api_request(url, method="POST", headers=headers)
-    print(f"Status: {status}")
-    print(json.dumps(resp, indent=2))
 
-def cmd_oauth_client(args):
-    api_base, _ = get_bases(args)
-    url = f"{api_base}/user/{args.user_id}/oauth-client"
-    headers = {
-        "Cache-Control": "no-cache",
-        "User-Agent": "oeneye-sandbox",
-        "X-Bunq-Language": "en_US",
-        "X-Bunq-Region": "de_DE",
-        "X-Bunq-Client-Authentication": args.auth_token
-    }
-    payload = {
-        "status": args.status,
-        "display_name": args.display_name
-    }
-    print(f"Creating OAuth client for user {args.user_id}...")
-    status, resp = api_request(url, method="POST", headers=headers, data=payload)
-    print(f"Status: {status}")
-    print(json.dumps(resp, indent=2))
-
-def cmd_callback_url(args):
-    api_base, _ = get_bases(args)
-    url = f"{api_base}/user/{args.user_id}/oauth-client/{args.client_id}/callback-url"
-    headers = {
-        "Cache-Control": "no-cache",
-        "User-Agent": "oeneye-sandbox",
-        "X-Bunq-Language": "en_US",
-        "X-Bunq-Region": "de_DE",
-        "X-Bunq-Client-Authentication": args.auth_token
-    }
-    payload = {"url": args.callback_url}
-    print(f"Adding callback URL for client {args.client_id}...")
-    status, resp = api_request(url, method="POST", headers=headers, data=payload)
-    print(f"Status: {status}")
-    print(json.dumps(resp, indent=2))
-
-def cmd_token(args):
-    _, oauth_base = get_bases(args)
-    url = f"{oauth_base}/v1/token"
-    post_data = urllib.parse.urlencode({
-        "grant_type": args.grant_type,
-        "code": args.code,
-        "redirect_uri": args.redirect_uri,
-        "client_id": args.client_id,
-        "client_secret": args.client_secret
+def exchange_oauth_token(oauth_url: str, code: str, redirect_uri: str, client_id: str, client_secret: str) -> dict:
+    form = urllib.parse.urlencode({
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "client_id": client_id,
+        "client_secret": client_secret,
     }).encode("utf-8")
-    
-    req = urllib.request.Request(url, data=post_data, method="POST")
-    req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    try:
-        with urllib.request.urlopen(req) as response:
-            body = response.read().decode("utf-8")
-            print(f"Status: {response.status}")
-            print(json.dumps(json.loads(body), indent=2))
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8")
-        print(f"HTTP Error Status: {e.code}")
-        print(body)
 
-def cmd_log_invoice(args):
-    bunq_db.init_db()
-    bunq_db.insert_invoice(
-        date=args.date,
-        isbn=args.isbn,
-        description=args.description,
-        status=args.status,
-        gateway=args.gateway,
-        net=args.net,
-        vat=args.vat,
-        gross=args.gross,
-        channel=args.channel,
-        entity=args.entity,
-        n_cage=args.n_cage
+    req = urllib.request.Request(
+        oauth_url,
+        data=form,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
     )
-    print(f"Successfully logged invoice item: {args.description} ({args.gross} EUR)")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Token exchange failed ({exc.code}): {err_body}") from exc
 
-def main():
-    parser = argparse.ArgumentParser(description="bunq Sandbox CLI Manager")
-    parser.add_argument("--mock", action="store_true", help="Use local mock sandbox server (http://localhost:8080)")
-    subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # sandbox-user
-    p_user = subparsers.add_parser("sandbox-user", help="Create sandbox user person")
-    p_user.add_argument("--request-id", help="Optional X-Bunq-Client-Request-Id")
-    p_user.set_defaults(func=cmd_sandbox_user)
+def log_invoice(db_path: str, date: str, description: str, net: float, vat: float, gross: float) -> None:
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS invoices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL,
+                description TEXT NOT NULL,
+                net REAL NOT NULL,
+                vat REAL NOT NULL,
+                gross REAL NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO invoices (date, description, net, vat, gross) VALUES (?, ?, ?, ?, ?)",
+            (date, description, net, vat, gross),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
-    # oauth-client
-    p_client = subparsers.add_parser("oauth-client", help="Create OAuth client")
-    p_client.add_argument("--user-id", required=True, help="User ID")
-    p_client.add_argument("--auth-token", required=True, help="API key / Auth token")
-    p_client.add_argument("--display-name", default="SandboxApp", help="Display name")
-    p_client.add_argument("--status", default="ACTIVE", help="Status (ACTIVE/BLOCKED)")
-    p_client.set_defaults(func=cmd_oauth_client)
 
-    # callback-url
-    p_cb = subparsers.add_parser("callback-url", help="Add OAuth client callback URL")
-    p_cb.add_argument("--user-id", required=True, help="User ID")
-    p_cb.add_argument("--client-id", required=True, help="Client ID")
-    p_cb.add_argument("--auth-token", required=True, help="API key / Auth token")
-    p_cb.add_argument("--callback-url", required=True, help="Callback redirect URL")
-    p_cb.set_defaults(func=cmd_callback_url)
+def main() -> None:
+    parser = argparse.ArgumentParser(description="bunq sandbox CLI")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mock", action="store_true", help="Use local mock server (default)")
+    mode.add_argument("--live-sandbox", action="store_true", help="Use live *.sandbox.bunq.com endpoints")
+    parser.add_argument("--db", default="telemetry.db", help="SQLite telemetry DB path")
 
-    # token
-    p_tok = subparsers.add_parser("token", help="Exchange authorization code for token")
-    p_tok.add_argument("--grant-type", default="authorization_code", help="Grant type")
-    p_tok.add_argument("--code", required=True, help="Authorization code")
-    p_tok.add_argument("--redirect-uri", required=True, help="Redirect URI")
-    p_tok.add_argument("--client-id", required=True, help="Client ID")
-    p_tok.add_argument("--client-secret", required=True, help="Client secret")
-    p_tok.set_defaults(func=cmd_token)
+    sub = parser.add_subparsers(dest="cmd", required=True)
 
-    # log-invoice
-    p_inv = subparsers.add_parser("log-invoice", help="Log invoice into telemetry.db via bunq_db")
-    p_inv.add_argument("--date", required=True, help="Invoice date (YYYY-MM-DD)")
-    p_inv.add_argument("--isbn", default="", help="ISBN")
-    p_inv.add_argument("--description", required=True, help="Item description")
-    p_inv.add_argument("--status", default="PAID", help="Runtime status")
-    p_inv.add_argument("--gateway", default="bunq", help="Payment gateway")
-    p_inv.add_argument("--net", type=float, required=True, help="Net amount EUR")
-    p_inv.add_argument("--vat", type=float, required=True, help="VAT amount EUR")
-    p_inv.add_argument("--gross", type=float, required=True, help="Total amount EUR")
-    p_inv.add_argument("--channel", default="RETAIL", help="Channel")
-    p_inv.add_argument("--entity", default="Fieldberry Group", help="Entity")
-    p_inv.add_argument("--n-cage", default=None, help="N cage")
-    p_inv.set_defaults(func=cmd_log_invoice)
+    sub.add_parser("sandbox-user")
+
+    p_client = sub.add_parser("oauth-client")
+    p_client.add_argument("--user-id", required=True)
+    p_client.add_argument("--auth-token", default=os.environ.get("BUNQ_SANDBOX_AUTH_TOKEN", ""))
+    p_client.add_argument("--name", default="SandboxApp")
+
+    p_cb = sub.add_parser("callback-url")
+    p_cb.add_argument("--user-id", required=True)
+    p_cb.add_argument("--client-id", required=True)
+    p_cb.add_argument("--auth-token", default=os.environ.get("BUNQ_SANDBOX_AUTH_TOKEN", ""))
+    p_cb.add_argument("--callback-url", required=True)
+
+    p_tok = sub.add_parser("token")
+    p_tok.add_argument("--code", required=True)
+    p_tok.add_argument("--redirect-uri", required=True)
+    p_tok.add_argument("--client-id", required=True)
+    p_tok.add_argument("--client-secret", default=os.environ.get("BUNQ_CLIENT_SECRET", ""))
+
+    p_inv = sub.add_parser("log-invoice")
+    p_inv.add_argument("--date", required=True)
+    p_inv.add_argument("--description", required=True)
+    p_inv.add_argument("--net", type=float, required=True)
+    p_inv.add_argument("--vat", type=float, required=True)
+    p_inv.add_argument("--gross", type=float, required=True)
 
     args = parser.parse_args()
-    args.func(args)
+    endpoints = get_endpoints(args.live_sandbox)
+    api = endpoints["api"]
+
+    if args.cmd == "sandbox-user":
+        out = http_json("POST", f"{api}/sandbox-user-person", {})
+        print(json.dumps(out, indent=2))
+    elif args.cmd == "oauth-client":
+        if not args.auth_token:
+            raise SystemExit("Set BUNQ_SANDBOX_AUTH_TOKEN or pass --auth-token")
+        out = http_json(
+            "POST",
+            f"{api}/user/{args.user_id}/oauth-client",
+            {"X-Bunq-Client-Authentication": args.auth_token},
+            {"status": "ACTIVE", "display_name": args.name},
+        )
+        print(json.dumps(out, indent=2))
+    elif args.cmd == "callback-url":
+        if not args.auth_token:
+            raise SystemExit("Set BUNQ_SANDBOX_AUTH_TOKEN or pass --auth-token")
+        out = http_json(
+            "POST",
+            f"{api}/user/{args.user_id}/oauth-client/{args.client_id}/callback-url",
+            {"X-Bunq-Client-Authentication": args.auth_token},
+            {"url": args.callback_url},
+        )
+        print(json.dumps(out, indent=2))
+    elif args.cmd == "token":
+        if not args.client_secret:
+            raise SystemExit("Set BUNQ_CLIENT_SECRET or pass --client-secret")
+        out = exchange_oauth_token(
+            endpoints["oauth_token"],
+            args.code,
+            args.redirect_uri,
+            args.client_id,
+            args.client_secret,
+        )
+        print(json.dumps(out, indent=2))
+    elif args.cmd == "log-invoice":
+        log_invoice(args.db, args.date, args.description, args.net, args.vat, args.gross)
+        print(f"Logged invoice to {args.db}")
+
 
 if __name__ == "__main__":
     main()
