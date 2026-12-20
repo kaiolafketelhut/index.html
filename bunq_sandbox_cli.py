@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sqlite3
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,6 +22,22 @@ ENDPOINTS = {
 
 def get_endpoints(live_sandbox: bool) -> dict:
     return ENDPOINTS["sandbox" if live_sandbox else "mock"]
+
+
+def call_with_retry(fn, retries: int = 3, base_delay: float = 2.0, max_delay: float = 30.0):
+    attempt = 0
+    while True:
+        try:
+            return fn()
+        except RuntimeError as exc:
+            msg = str(exc)
+            retryable = any(code in msg for code in ("HTTP 400", "HTTP 429", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504"))
+            if attempt >= retries or not retryable:
+                raise
+            delay = min(max_delay, base_delay * (2 ** attempt))
+            print(f"[Retry] Attempt {attempt + 1} failed ({msg}). Retrying in {delay:.1f}s...")
+            time.sleep(delay)
+            attempt += 1
 
 
 def sign_request(method: str, path: str, body: bytes, live_sandbox: bool) -> str:
@@ -155,38 +172,38 @@ def main() -> None:
     api = endpoints["api"]
 
     if args.cmd == "sandbox-user":
-        out = http_json("POST", f"{api}/sandbox-user-person", {})
+        out = call_with_retry(lambda: http_json("POST", f"{api}/sandbox-user-person", {}))
         print(json.dumps(out, indent=2))
     elif args.cmd == "oauth-client":
         if not args.auth_token:
             raise SystemExit("Set BUNQ_SANDBOX_AUTH_TOKEN or pass --auth-token")
-        out = http_json(
+        out = call_with_retry(lambda: http_json(
             "POST",
             f"{api}/user/{args.user_id}/oauth-client",
             {"X-Bunq-Client-Authentication": args.auth_token},
             {"status": "ACTIVE", "display_name": args.name},
-        )
+        ))
         print(json.dumps(out, indent=2))
     elif args.cmd == "callback-url":
         if not args.auth_token:
             raise SystemExit("Set BUNQ_SANDBOX_AUTH_TOKEN or pass --auth-token")
-        out = http_json(
+        out = call_with_retry(lambda: http_json(
             "POST",
             f"{api}/user/{args.user_id}/oauth-client/{args.client_id}/callback-url",
             {"X-Bunq-Client-Authentication": args.auth_token},
             {"url": args.callback_url},
-        )
+        ))
         print(json.dumps(out, indent=2))
     elif args.cmd == "token":
         if not args.client_secret:
             raise SystemExit("Set BUNQ_CLIENT_SECRET or pass --client-secret")
-        out = exchange_oauth_token(
+        out = call_with_retry(lambda: exchange_oauth_token(
             endpoints["oauth_token"],
             args.code,
             args.redirect_uri,
             args.client_id,
             args.client_secret,
-        )
+        ))
         print(json.dumps(out, indent=2))
     elif args.cmd == "log-invoice":
         log_invoice(args.db, args.date, args.description, args.net, args.vat, args.gross)
