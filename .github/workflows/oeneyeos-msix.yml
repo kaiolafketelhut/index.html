@@ -1,0 +1,31 @@
+name: oeneyeOS MSIX 4.0.1.0
+on:
+  workflow_dispatch:
+  push:
+    paths: ['oeneyeos-store/**', '.github/workflows/oeneyeos-msix.yml']
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout @MOSFETQ-PROOF-PACK-v41.zip
+      - name: Compile
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch == 'x64' && 'x64' || 'x64_x86' }}
+          mkdir pkg
+          cl /W3 /O2 /MT oeneyeos-store\oeneyeos_console.c user32.lib /Fe:pkg\OeneyeOSManager.exe
+      - name: Pack
+        shell: pwsh
+        run: |
+          Copy-Item oeneyeos-store/Assets pkg/Assets -Recurse
+          (Get-Content oeneyeos-store/AppxManifest.xml -Raw).Replace(' @ARCH@','${{ matrix.arch }}') | Set-Content pkg/AppxManifest.xml -Encoding utf8
+          $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $tool.FullName pack /o /d pkg /p oeneyeos_4.0.1.0_${{ matrix.arch }}.msix
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact @MOSFETQ-PROOF-PACK-v41.zip
+        with:
+          name: oeneyeos-${{ matrix.arch }}
+          path: '*.msix'
