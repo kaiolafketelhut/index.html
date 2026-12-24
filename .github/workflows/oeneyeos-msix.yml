@@ -10,7 +10,7 @@ jobs:
       matrix:
         arch: [x64, x86]
     steps:
-      - uses: actions/checkout @MOSFETQ-PROOF-PACK-v41.zip
+      - uses: actions/checkout@v4
       - name: Compile
         shell: cmd
         run: |
@@ -25,7 +25,7 @@ jobs:
           $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1
           & $tool.FullName pack /o /d pkg /p oeneyeos_4.0.1.0_${{ matrix.arch }}.msix
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - uses: actions/upload-artifact @MOSFETQ-PROOF-PACK-v41.zip
+      - uses: actions/upload-artifact@v4
         with:
           name: oeneyeos-${{ matrix.arch }}
           path: '*.msix'
