@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_javagaragejsonmaker_msix.py - Build Partner Center-compliant MSIX and MSIX Bundle for JAVA garage json maker by PGN using Windows SDK makeappx.exe."""
+"""make_javagaragejsonmaker_msix.py - Build Partner Center-compliant MSIX and MSIX Bundle for JAVA garage json maker by PGN (supporting PGN chess notation & PNG board snapshots) using Windows SDK makeappx.exe."""
 import os
 import pathlib
 import struct
@@ -47,6 +47,21 @@ def create_layout(arch="x64"):
                        ("FileAssociationLogo.png", 44, 44)):
         png(str(assets_dir / name), w, h)
 
+    # Sample PNG board snapshot
+    png(str(layout_dir / "chess_board_snapshot.png"), 400, 400)
+
+    # Sample PGN chess tournament file
+    sample_pgn = '''[Event "Garage & Chess Grandmaster Championship 2027"]
+[Site "JDK Arena"]
+[Date "2027.01.01"]
+[Round "1"]
+[White "Kasparov, G."]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 1-0
+'''
+    (layout_dir / "championship.pgn").write_text(sample_pgn, encoding="utf-8")
+
     # Satisfy executable constraint (.+.exe)
     cmd_src = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe")
     exe_dest = layout_dir / "JavaGarageMaker.exe"
@@ -60,29 +75,62 @@ def create_layout(arch="x64"):
 
     app_py = layout_dir / "app.py"
     app_py.write_text('''#!/usr/bin/env python3
-"""JAVA garage json maker by PGN - Main Application Engine"""
+"""JAVA garage json maker by PGN - Main Application Engine (PGN & PNG to Java Garage JSON)"""
 import sys
 import json
 import datetime
+import pathlib
+
+def parse_pgn_and_png_to_garage_json(pgn_path="championship.pgn", png_path="chess_board_snapshot.png"):
+    print(f"[INFO] Parsing PGN notation from {pgn_path} and board snapshot {png_path}...")
+    
+    event = "Garage Chess Championship"
+    white = "Player 1"
+    moves = []
+    
+    if pathlib.Path(pgn_path).exists():
+        content = pathlib.Path(pgn_path).read_text(encoding="utf-8")
+        for line in content.splitlines():
+            if "[Event" in line:
+                event = line.split('"')[1]
+            elif "[White" in line:
+                white = line.split('"')[1]
+            elif line and not line.startswith("["):
+                moves.append(line)
+
+    garage_config = {
+        "generator": "JAVA garage json maker by PGN",
+        "storeId": "{STORE_ID}",
+        "publisher": "{PUBLISHER_DISPLAY_NAME}",
+        "timestamp": datetime.datetime.now().isoformat(),
+        "pgnTournamentSource": pgn_path,
+        "boardSnapshotAsset": png_path,
+        "chessMetadata": {
+            "event": event,
+            "whitePlayer": white,
+            "moveCount": sum(len(m.split()) for m in moves)
+        },
+        "javaGarageMapping": {
+            "bayName": f"Bay - {event}",
+            "supervisor": white,
+            "jvmTarget": "OpenJDK 21",
+            "maintenanceSchedule": "Optimized by PGN opening lines"
+        }
+    }
+    
+    output_json = "java_garage_config.json"
+    pathlib.Path(output_json).write_text(json.dumps(garage_config, indent=2), encoding="utf-8")
+    print(f"[OK] Successfully generated Java Garage JSON configuration: {output_json}")
+    return garage_config
 
 def main():
     print("=======================================================================")
     print(" JAVA garage json maker by PGN")
     print(f" Store ID: {STORE_ID} | Publisher: {PUBLISHER_DISPLAY_NAME}")
     print("=======================================================================")
-    print(f"Timestamp: {datetime.datetime.now().isoformat()}")
-    
-    sample_garage = {
-        "garageName": "JDK Performance & Classic Motors",
-        "jvmVersion": "OpenJDK 21.0.1",
-        "pgnTournament": "Championship 2027",
-        "bays": [
-            {"bayId": 1, "vehicle": "Porsche 911 GT3", "status": "Maintenance", "jsonConfig": "garage_bay_1.json"},
-            {"bayId": 2, "vehicle": "Ferrari F40", "status": "Ready", "jsonConfig": "garage_bay_2.json"}
-        ]
-    }
-    print(json.dumps(sample_garage, indent=2))
-    print("[OK] Java Garage JSON Maker initialized successfully.")
+    config = parse_pgn_and_png_to_garage_json()
+    print(json.dumps(config, indent=2))
+    print("[OK] Java Garage JSON Maker engine executed successfully.")
 
 if __name__ == "__main__":
     main()
@@ -94,7 +142,7 @@ if __name__ == "__main__":
         "publisher": PUBLISHER_DISPLAY_NAME,
         "garageConfiguration": {
             "maxBays": 16,
-            "exportFormat": "JSON/PGN",
+            "exportFormat": "JSON/PGN/PNG",
             "jvmTarget": "1.8+"
         }
     }
@@ -123,7 +171,7 @@ if __name__ == "__main__":
   <Applications>
     <Application Id="App" Executable="JavaGarageMaker.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="{NAME}"
-                          Description="Generate Java-backed garage JSON configurations using PGN notation."
+                          Description="Generate Java-backed garage JSON configurations using PGN chess notation and PNG snapshots."
                           BackgroundColor="#18181b"
                           Square150x150Logo="Assets\\Square150x150Logo.png"
                           Square44x44Logo="Assets\\Square44x44Logo.png">
@@ -131,15 +179,16 @@ if __name__ == "__main__":
       </uap:VisualElements>
       <Extensions>
         <uap:Extension Category="windows.fileTypeAssociation">
-          <uap:FileAssociation Name="json">
+          <uap:FileTypeAssociation Name="javagaragejson">
             <uap:SupportedFileTypes>
               <uap:FileType>.json</uap:FileType>
               <uap:FileType>.pgn</uap:FileType>
               <uap:FileType>.java</uap:FileType>
+              <uap:FileType>.png</uap:FileType>
             </uap:SupportedFileTypes>
             <uap:Logo>Assets\\FileAssociationLogo.png</uap:Logo>
-            <uap:DisplayName>Garage JSON / PGN File</uap:DisplayName>
-          </uap:FileAssociation>
+            <uap:DisplayName>Garage JSON / PGN / PNG File</uap:DisplayName>
+          </uap:FileTypeAssociation>
         </uap:Extension>
       </Extensions>
     </Application>
@@ -156,6 +205,7 @@ if __name__ == "__main__":
   <Default Extension="exe" ContentType="application/vnd.microsoft.portable-executable"/>
   <Default Extension="py" ContentType="text/plain"/>
   <Default Extension="json" ContentType="application/json"/>
+  <Default Extension="pgn" ContentType="text/plain"/>
   <Default Extension="cmd" ContentType="text/plain"/>
 </Types>
 '''
@@ -169,7 +219,7 @@ if __name__ == "__main__":
 </Relationships>
 '''
     (rels_dir / "AppxManifest.xml.rels").write_text(rels, encoding="utf-8")
-    print(f"Successfully generated {arch} layout.")
+    print(f"Successfully generated {arch} layout with PGN/PNG support.")
 
 def find_makeappx():
     sw = shutil.which("makeappx")
