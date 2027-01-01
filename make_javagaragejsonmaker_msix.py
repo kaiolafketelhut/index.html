@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_javagaragejsonmaker_msix.py - Build Partner Center-compliant MSIX and MSIX Bundle for JAVA garage json maker by PGN (supporting PGN chess notation & PNG board snapshots) using Windows SDK makeappx.exe."""
+"""make_javagaragejsonmaker_msix.py - Build Partner Center-compliant MSIX and MSIX Bundle for JAVA garage json maker by PGN using Windows SDK makeappx.exe."""
 import os
 import pathlib
 import struct
@@ -196,29 +196,6 @@ if __name__ == "__main__":
 </Package>
 '''
     (layout_dir / "AppxManifest.xml").write_text(manifest, encoding="utf-8")
-
-    content_types = '''<?xml version="1.0" encoding="utf-8"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Default Extension="png" ContentType="image/png"/>
-  <Default Extension="exe" ContentType="application/vnd.microsoft.portable-executable"/>
-  <Default Extension="py" ContentType="text/plain"/>
-  <Default Extension="json" ContentType="application/json"/>
-  <Default Extension="pgn" ContentType="text/plain"/>
-  <Default Extension="cmd" ContentType="text/plain"/>
-</Types>
-'''
-    (layout_dir / "[Content_Types].xml").write_text(content_types, encoding="utf-8")
-
-    rels_dir = layout_dir / "_rels"
-    rels_dir.mkdir(exist_ok=True)
-    rels = '''<?xml version="1.0" encoding="utf-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="AppxManifest.xml"/>
-</Relationships>
-'''
-    (rels_dir / "AppxManifest.xml.rels").write_text(rels, encoding="utf-8")
     print(f"Successfully generated {arch} layout with PGN/PNG support.")
 
 def find_makeappx():
