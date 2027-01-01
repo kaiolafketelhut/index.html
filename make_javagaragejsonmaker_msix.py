@@ -130,7 +130,7 @@ if __name__ == "__main__":
         <uap:DefaultTile Wide310x150Logo="Assets\\Wide310x150Logo.png" />
       </uap:VisualElements>
       <Extensions>
-        <uap:Extension Category="windows.fileAssociation">
+        <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileAssociation Name="json">
             <uap:SupportedFileTypes>
               <uap:FileType>.json</uap:FileType>
