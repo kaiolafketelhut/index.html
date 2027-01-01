@@ -98,7 +98,7 @@ def create_html_page():
                 <div class="p-3 bg-zinc-900 rounded border border-zinc-800 text-amber-400">.json (Garage Config)</div>
                 <div class="p-3 bg-zinc-900 rounded border border-zinc-800 text-amber-400">.java (JVM Classes)</div>
                 <div class="p-3 bg-zinc-900 rounded border border-zinc-800 text-amber-400">.pgn (PGN Tournament)</div>
-                <div class="p-3 bg-zinc-900 rounded border border-zinc-800 text-amber-400">.properties (Config)</div>
+                <div class="p-3 bg-zinc-900 rounded border border-zinc-800 text-amber-400">.png (Board Snapshot)</div>
             </div>
         </div>
     </div>
