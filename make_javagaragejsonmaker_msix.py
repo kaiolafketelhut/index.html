@@ -100,8 +100,8 @@ def parse_pgn_and_png_to_garage_json(pgn_path="championship.pgn", png_path="ches
 
     garage_config = {
         "generator": "JAVA garage json maker by PGN",
-        "storeId": "{STORE_ID}",
-        "publisher": "{PUBLISHER_DISPLAY_NAME}",
+        "storeId": "9P2MN37PPTN9",
+        "publisher": "Kai Olaf Ketelhut",
         "timestamp": datetime.datetime.now().isoformat(),
         "pgnTournamentSource": pgn_path,
         "boardSnapshotAsset": png_path,
@@ -126,7 +126,7 @@ def parse_pgn_and_png_to_garage_json(pgn_path="championship.pgn", png_path="ches
 def main():
     print("=======================================================================")
     print(" JAVA garage json maker by PGN")
-    print(f" Store ID: {STORE_ID} | Publisher: {PUBLISHER_DISPLAY_NAME}")
+    print(f" Store ID: 9P2MN37PPTN9 | Publisher: Kai Olaf Ketelhut")
     print("=======================================================================")
     config = parse_pgn_and_png_to_garage_json()
     print(json.dumps(config, indent=2))
@@ -134,7 +134,7 @@ def main():
 
 if __name__ == "__main__":
     main()
-'''.replace("{STORE_ID}", STORE_ID).replace("{PUBLISHER_DISPLAY_NAME}", PUBLISHER_DISPLAY_NAME))
+''')
 
     sample_json = {
         "app": NAME,
@@ -159,12 +159,15 @@ if __name__ == "__main__":
             ProcessorArchitecture="{arch}"/>
   <Properties>
     <DisplayName>{NAME}</DisplayName>
-    <PublisherDisplayName>{PUBLISHER_DISPLAY_NAME}</PublisherDisplayName>
+    <PublisherDisplayName>Kai Olaf Ketelhut</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.19041.0" />
   </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
@@ -196,7 +199,7 @@ if __name__ == "__main__":
 </Package>
 '''
     (layout_dir / "AppxManifest.xml").write_text(manifest, encoding="utf-8")
-    print(f"Successfully generated {arch} layout with PGN/PNG support.")
+    print(f"Successfully generated {arch} layout with language resource and assets.")
 
 def find_makeappx():
     sw = shutil.which("makeappx")
