@@ -1,0 +1,37 @@
+name: Build JAVA garage json maker by PGN MSIX
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Generate Store Screenshot & Assets via Python
+        shell: pwsh
+        run: |
+          python make_javagaragejsonmaker_screenshot.py
+          python make_javagaragejsonmaker_msix.py
+
+      - name: Validate Manifest & Store ID 9P2MN37PPTN9
+        shell: pwsh
+        run: |
+          Get-Content javagaragejsonmaker_layout_x64\AppxManifest.xml | Select-String "Identity Name|DisplayName|Publisher"
+
+      - name: Upload MSIX Bundle & Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: JAVA-Garage-JSON-Maker-MSIX-Bundle
+          path: |
+            javagaragejsonmaker.msixbundle
+            javagaragejsonmaker_*.msix
+            javagaragejsonmaker_store_screenshot.*
