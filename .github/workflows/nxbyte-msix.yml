@@ -1,0 +1,40 @@
+name: nx byte MSIX Build & Package
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-nxbyte-msix:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Dependencies (Pillow & PyInstaller)
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow pyinstaller
+
+      - name: Build & Pack nx byte MSIX Package
+        run: |
+          python make_nxbyte_msix.py
+
+      - name: Verify generated MSIX package
+        shell: pwsh
+        run: |
+          Get-ChildItem "nxbyte_x64.msix" | Format-Table Name, Length, LastWriteTime
+
+      - name: Upload MSIX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nxbyte-MSIX-Package
+          path: nxbyte_x64.msix
