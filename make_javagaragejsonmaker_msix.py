@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_javagaragejsonmaker_msix.py - Build Partner Center-compliant MSIX and MSIX Bundle for JAVA garage json maker by PGN."""
+"""make_javagaragejsonmaker_msix.py - Build Partner Center-compliant MSIX and MSIX Bundle for JAVA garage json maker by PGN using Windows SDK makeappx.exe."""
 import os
 import pathlib
 import struct
@@ -9,6 +9,7 @@ import sys
 import zipfile
 import shutil
 import json
+import glob
 
 NAME = "JAVA garage json maker by PGN"
 IDENTITY_NAME = "KaiOlafKetelhut.JAVAgaragejsonmakerbyPGN"
@@ -160,42 +161,75 @@ if __name__ == "__main__":
 '''
     (layout_dir / "[Content_Types].xml").write_text(content_types, encoding="utf-8")
 
+    rels_dir = layout_dir / "_rels"
+    rels_dir.mkdir(exist_ok=True)
     rels = '''<?xml version="1.0" encoding="utf-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="AppxManifest.xml"/>
 </Relationships>
 '''
-    (layout_dir / "AppxManifest.xml.rels" if False else pathlib.Path()).parent # just write to layout_dir / "_rels" / "AppxManifest.xml.rels" or similar if needed, but makeappx handles it or zip_pack works.
-    rels_dir = layout_dir / "_rels"
-    rels_dir.mkdir(exist_ok=True)
     (rels_dir / "AppxManifest.xml.rels").write_text(rels, encoding="utf-8")
+    print(f"Successfully generated {arch} layout.")
 
-    output_msix = f"javagaragejsonmaker_{arch}.msix"
-    makeappx = r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.19041.0\x64\makeappx.exe"
-    if os.path.exists(makeappx):
-        res = subprocess.run([makeappx, "pack", "/d", str(layout_dir), "/p", output_msix, "/ov"], capture_output=True, text=True)
-        if res.returncode == 0:
-            print(f"[OK] Packed {output_msix} via makeappx.exe")
+def find_makeappx():
+    sw = shutil.which("makeappx")
+    if sw:
+        return sw
+    patterns = [
+        r"C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe",
+        r"C:\Program Files\Windows Kits\10\bin\*\x64\makeappx.exe",
+        r"C:\Program Files (x86)\Windows Kits\10\bin\*\x86\makeappx.exe",
+    ]
+    for pat in patterns:
+        matches = glob.glob(pat)
+        if matches:
+            matches.sort()
+            return matches[-1]
+    return None
+
+def pack_msix():
+    makeappx = find_makeappx()
+    for arch in ["x64", "x86"]:
+        layout_dir = os.path.abspath(f"javagaragejsonmaker_layout_{arch}")
+        output_msix = os.path.abspath(f"javagaragejsonmaker_{arch}.msix")
+        if os.path.exists(output_msix):
+            os.remove(output_msix)
+            
+        if makeappx:
+            print(f"Packing {output_msix} via Windows SDK makeappx.exe...")
+            subprocess.run([makeappx, "pack", "/v", "/h", "SHA256", "/d", layout_dir, "/p", output_msix, "/o"], check=True)
         else:
-            zip_pack(layout_dir, output_msix)
-    else:
-        zip_pack(layout_dir, output_msix)
+            print(f"Packing {output_msix} via zip archive fallback...")
+            with zipfile.ZipFile(output_msix, "w", zipfile.ZIP_DEFLATED) as zf:
+                for root, dirs, files in os.walk(layout_dir):
+                    for file in files:
+                        full_path = os.path.join(root, file)
+                        arcname = os.path.relpath(full_path, layout_dir)
+                        zf.write(full_path, arcname)
 
-def zip_pack(layout_dir, output_msix):
-    with zipfile.ZipFile(output_msix, "w", zipfile.ZIP_DEFLATED) as zf:
-        for root, dirs, files in os.walk(layout_dir):
-            for file in files:
-                full_path = os.path.join(root, file)
-                rel_path = os.path.relpath(full_path, layout_dir)
-                zf.write(full_path, rel_path)
-    print(f"[OK] Successfully packed {output_msix} via Python zipfile")
+    build_msix_bundle(makeappx)
 
-def build_msix_bundle():
-    bundle_name = "javagaragejsonmaker.msixbundle"
+def build_msix_bundle(makeappx):
+    bundle_name = os.path.abspath("javagaragejsonmaker.msixbundle")
     if os.path.exists(bundle_name):
         os.remove(bundle_name)
 
-    bundle_manifest = f'''<?xml version="1.0" encoding="utf-8"?>
+    print(f"Building MSIX Bundle: {bundle_name}...")
+    
+    if makeappx:
+        stage_dir = os.path.abspath("javagaragejsonmaker_bundle_stage")
+        os.makedirs(stage_dir, exist_ok=True)
+        for arch in ["x86", "x64"]:
+            src = os.path.abspath(f"javagaragejsonmaker_{arch}.msix")
+            if os.path.exists(src):
+                shutil.copy(src, stage_dir)
+                
+        cmd = [makeappx, "bundle", "/v", "/d", stage_dir, "/p", bundle_name, "/o"]
+        print(f"Running: {' '.join(cmd)}")
+        subprocess.run(cmd, check=True)
+        print(f"Successfully generated {bundle_name} via makeappx bundle!")
+    else:
+        bundle_manifest = f'''<?xml version="1.0" encoding="utf-8"?>
 <Bundle xmlns="http://schemas.microsoft.com/appx/2013/bundle" IgnorableNamespaces="uap">
   <Identity Name="{IDENTITY_NAME}" Publisher="{PUBLISHER}" Version="1.0.0.0" />
   <Packages>
@@ -204,27 +238,25 @@ def build_msix_bundle():
   </Packages>
 </Bundle>
 '''
-    content_types = '''<?xml version="1.0" encoding="utf-8"?>
+        content_types = '''<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Default Extension="msix" ContentType="application/vnd.ms-appx"/>
 </Types>
 '''
-    with zipfile.ZipFile(bundle_name, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("AppxMetadata/AppxBundleManifest.xml", bundle_manifest)
-        zf.writestr("[Content_Types].xml", content_types)
-        for arch in ("x86", "x64"):
-            pkg = f"javagaragejsonmaker_{arch}.msix"
-            if os.path.exists(pkg):
-                zf.write(pkg, pkg)
-
-    print(f"[OK] Successfully generated bundle: {bundle_name}")
+        with zipfile.ZipFile(bundle_name, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("AppxMetadata/AppxBundleManifest.xml", bundle_manifest)
+            zf.writestr("[Content_Types].xml", content_types)
+            for arch in ["x86", "x64"]:
+                pkg = f"javagaragejsonmaker_{arch}.msix"
+                if os.path.exists(pkg):
+                    zf.write(pkg, pkg)
 
 def main():
     create_layout("x64")
     create_layout("x86")
-    build_msix_bundle()
+    pack_msix()
 
 if __name__ == "__main__":
     main()
