@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_tablesabacus_msix.py - Compile tablesabacus.py, generate visual assets, write AppxManifest.xml, and pack tablesabacus_x64.msix via MakeAppx.exe."""
+"""make_tablesabacus_msix.py - Compile tablesabacus.py, generate visual assets, write AppxManifest.xml with reserved DisplayName 'Table's abacus', and pack tablesabacus_x64.msix via MakeAppx.exe."""
 import os
 import pathlib
 import subprocess
@@ -15,7 +15,7 @@ except ImportError:
     from PIL import Image, ImageDraw, ImageFont
 
 APP_NAME = "tablesabacus"
-DISPLAY_NAME = "Tablesabacus"
+DISPLAY_NAME = "Table's abacus"
 IDENTITY_NAME = "KaiOlafKetelhut.Tablesabacus"
 PUBLISHER = "CN=88544420-228E-4D31-8839-1D4CADF99C43"
 PUBLISHER_DISPLAY_NAME = "Kai Olaf Ketelhut"
@@ -105,7 +105,7 @@ def main():
         else:
             exe_dest.write_bytes(b"MZ\\x90\\x00" + b"\\x00" * 100)
 
-    print("[3] Writing AppxManifest.xml...")
+    print("[3] Writing AppxManifest.xml with reserved DisplayName 'Table\\'s abacus'...")
     manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
