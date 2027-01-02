@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_frames_msix.py - Generate layouts, assets, AppxManifest.xml with DisplayName 'frame's' for Store ID 9PCPVCLGZDJ3, pack Partner Center-compliant MSIX packages and frames.msixbundle."""
+"""make_frames_msix.py - Generate layouts, assets, AppxManifest.xml with DisplayName 'frame's', full trust capabilities, detailed description for Store ID 9PCPVCLGZDJ3, and pack MSIX packages and frames.msixbundle."""
 import os
 import pathlib
 import struct
@@ -84,7 +84,7 @@ def create_layout(arch="x64"):
         else:
             exe_dest.write_bytes(b"MZ\x90\x00" + b"\x00" * 100)
 
-    # 3. Write AppxManifest.xml
+    # 3. Write AppxManifest.xml with Full Trust and comprehensive description
     manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -104,10 +104,11 @@ def create_layout(arch="x64"):
     <Resource Language="en-us" />
   </Resources>
   <Applications>
+    <!-- Full Trust Win32 Desktop Application Runtime for frame's Benchmark Engine -->
     <Application Id="App" Executable="{APP_NAME}.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="{DISPLAY_NAME}"
-        Description="Real-Time FPS Benchmark &amp; Frame Stability Engine ({arch.upper()}) [Store ID: {STORE_ID}]"
+        Description="frame's: Real-Time FPS Benchmark &amp; Frame Stability Engine with Full Trust Win32 Desktop Runtime ({arch.upper()}) [Store ID: {STORE_ID}]"
         BackgroundColor="#121417"
         Square150x150Logo="Assets\\Square150x150Logo.png"
         Square44x44Logo="Assets\\Square44x44Logo.png">
@@ -116,6 +117,7 @@ def create_layout(arch="x64"):
     </Application>
   </Applications>
   <Capabilities>
+    <!-- runFullTrust capability required for high-performance desktop frame rate diagnostics and full-trust execution -->
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
 </Package>
@@ -131,7 +133,7 @@ def create_layout(arch="x64"):
 </Types>
 """
     (layout_dir / "[Content_Types].xml").write_text(content_types, encoding="utf-8")
-    print(f"[OK] Created layout for {arch} at {layout_dir}")
+    print(f"[OK] Created full-trust layout for {arch} at {layout_dir}")
 
 def pack_msix():
     makeappx = find_makeappx()
@@ -211,14 +213,15 @@ def build_store_html():
     <div class="container">
         <span class="badge">Store ID: {STORE_ID}</span>
         <h1>frame's</h1>
-        <p><strong>Real-Time FPS Benchmark &amp; Frame Stability Engine.</strong></p>
+        <p><strong>Real-Time FPS Benchmark &amp; Frame Stability Engine (Full Trust Win32 Desktop Runtime).</strong></p>
         <div class="meta">
             Package Name: {IDENTITY_NAME}<br>
             Publisher: {PUBLISHER_DISPLAY_NAME} ({PUBLISHER})<br>
             Package Family Name: KaiOlafKetelhut.frames_qj63ffjeq4c9p<br>
-            Store ID: {STORE_ID}
+            Store ID: {STORE_ID}<br>
+            Runtime: Windows Full Trust Desktop Application (runFullTrust)
         </div>
-        <p>Benchmark rendering frame rates, monitor 1% lows and frame times, and export diagnostic performance reports.</p>
+        <p>Benchmark rendering frame rates, monitor 1% lows and frame times, and export diagnostic performance reports with full desktop integration.</p>
         <a href="frames.msixbundle" class="btn">Download frames MSIX Bundle (x86/x64)</a>
     </div>
 </body>
