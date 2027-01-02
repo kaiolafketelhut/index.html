@@ -1,0 +1,40 @@
+name: Tablesabacus MSIX Build & Package
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-tablesabacus-msix:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Dependencies (Pillow & PyInstaller)
+        run: |
+          python -m pip install --upgrade pip
+          pip install pillow pyinstaller
+
+      - name: Build & Pack Tablesabacus MSIX Package
+        run: |
+          python make_tablesabacus_msix.py
+
+      - name: Verify generated MSIX package
+        shell: pwsh
+        run: |
+          Get-ChildItem "tablesabacus_x64.msix" | Format-Table Name, Length, LastWriteTime
+
+      - name: Upload MSIX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tablesabacus-MSIX-Package
+          path: tablesabacus_x64.msix
